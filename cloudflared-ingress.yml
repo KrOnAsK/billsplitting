@@ -1,0 +1,17 @@
+# Snippet for an existing cloudflared config.yml — the tunnel you already run
+# for kronask.cc. Add this rule ABOVE the catch-all http_status:404 entry and
+# restart cloudflared.
+#
+# Then create the DNS record:
+#   cloudflared tunnel route dns <tunnel-name> bill.kronask.cc
+
+ingress:
+  - hostname: bill.kronask.cc
+    service: http://10.10.10.3:8091   # match ZECHE_PORT in .env     # docker LXC, or wherever zeche runs
+    originRequest:
+      # Receipt photos are a few MB and OCR takes a while on a busy node.
+      connectTimeout: 30s
+      httpHostHeader: bill.kronask.cc
+      noTLSVerify: true
+
+  - service: http_status:404

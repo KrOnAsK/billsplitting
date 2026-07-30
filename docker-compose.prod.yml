@@ -1,0 +1,12 @@
+# Pull the image GitHub Actions built instead of compiling tesseract on the node.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Set ZECHE_IMAGE in .env, e.g. ZECHE_IMAGE=ghcr.io/kronask/zeche:latest
+# Pull first and compose uses that image; it only falls back to building if the
+# image isn't there.
+services:
+  zeche:
+    image: ${ZECHE_IMAGE:?set ZECHE_IMAGE in .env}
+    pull_policy: always

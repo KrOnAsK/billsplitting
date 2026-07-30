@@ -1,0 +1,69 @@
+services:
+  zeche:
+    build: .
+    image: zeche:latest
+    container_name: zeche
+    restart: unless-stopped
+    ports:
+      - "${ZECHE_PORT:-8091}:8080"   # host:container — drop this line once cloudflared fronts it
+    volumes:
+      - ./data:/data
+    environment:
+      ZECHE_BASE_URL: ${ZECHE_BASE_URL:-https://bill.kronask.cc}
+      ZECHE_OCR_LANG: ${ZECHE_OCR_LANG:-deu+eng}
+      ZECHE_MAX_UPLOAD_MB: ${ZECHE_MAX_UPLOAD_MB:-12}
+
+      # Translation. Options: none | libretranslate | ollama | openai
+      ZECHE_TRANSLATE_PROVIDER: ${ZECHE_TRANSLATE_PROVIDER:-libretranslate}
+      ZECHE_TRANSLATE_URL: ${ZECHE_TRANSLATE_URL:-http://libretranslate:5000}
+      ZECHE_TRANSLATE_MODEL: ${ZECHE_TRANSLATE_MODEL:-qwen2.5:7b}
+      ZECHE_TRANSLATE_TARGET: ${ZECHE_TRANSLATE_TARGET:-en}
+      ZECHE_TRANSLATE_KEY: ${ZECHE_TRANSLATE_KEY:-}
+
+      # Sharing key of the tricount to prefill. Unofficial API — see the README.
+      ZECHE_TRICOUNT_KEY: ${ZECHE_TRICOUNT_KEY:-}
+    depends_on:
+      libretranslate:
+        condition: service_healthy
+
+  libretranslate:
+    image: libretranslate/libretranslate:latest
+    container_name: zeche-translate
+    restart: unless-stopped
+    # The upstream image is unreliable about permissions on its model
+    # directory even with a named volume (github.com/LibreTranslate/
+    # LibreTranslate/issues/669, still open). Running as root sidesteps it —
+    # this container only talks to zeche over the internal docker network,
+    # nothing reaches it from outside.
+    user: "0:0"
+    environment:
+      # Each pair is a ~100 MB model download on first boot. Keep the list short.
+      LT_LOAD_ONLY: ${LT_LOAD_ONLY:-en,de,fr,it,es}
+      LT_UPDATE_MODELS: "true"
+      LT_DISABLE_WEB_UI: "true"
+      LT_THREADS: "2"
+    volumes:
+      - lt-models:/home/libretranslate/.local/share/argos-translate
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:5000/languages')\""]
+      interval: 20s
+      timeout: 10s
+      retries: 30
+      start_period: 180s
+
+  # Optional: run the tunnel next to the app instead of on your cloudflared LXC.
+  #   docker compose --profile tunnel up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: zeche-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - zeche
+    profiles: ["tunnel"]
+
+volumes:
+  # Docker-managed rather than a bind mount into ./data — LibreTranslate's
+  # image is a known offender for permission errors on host-owned bind mounts
+  # (github.com/LibreTranslate/LibreTranslate/issues/669). This dodges it.
+  lt-models:

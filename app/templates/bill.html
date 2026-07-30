@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% block title %}Zeche — what did you have?{% endblock %}
+{% block content %}
+
+<div id="join">
+  <h2>Join this bill</h2>
+  <p class="lede" id="joinLede">Loading…</p>
+  <label class="field">
+    <span>Your name</span>
+    <input type="text" id="myName" placeholder="Jonas" autocomplete="given-name" enterkeyhint="go">
+  </label>
+  <button class="primary" id="joinBtn">Start claiming</button>
+  <p class="spin hidden" id="joinErr"></p>
+</div>
+
+<div id="main" class="hidden">
+  <h2 id="head">Tap what you had</h2>
+  <p class="lede" id="lede"></p>
+  <div class="rows" id="rows"></div>
+  <div id="warn"></div>
+
+  <div class="switchbar" id="srcBar">
+    <span id="srcHint"></span>
+    <button class="ghost" id="srcBtn">Show receipt wording</button>
+  </div>
+
+  <h2>Everyone</h2>
+  <div class="tally" id="tally"></div>
+  <p class="lede" style="margin-top:12px" id="foot"></p>
+  <div class="btnrow">
+    <button class="ghost" id="switch">Not you? Switch person</button>
+  </div>
+</div>
+
+{% endblock %}
+{% block tab %}
+<div class="tab hidden" id="tab"><div class="inner">
+  <div>
+    <span class="lbl">You owe</span>
+    <span class="sum" id="mySum">—</span>
+  </div>
+  <div class="who" id="payTo"></div>
+</div></div>
+{% endblock %}
+{% block script %}
+<script>
+const BILL = "{{ bill_id }}";
+const KEY = 'zeche:' + BILL;
+const SRCKEY = 'zeche:src';
+let state = null, me = localStorage.getItem(KEY), busy = false;
+let showSrc = localStorage.getItem(SRCKEY) === '1';
+
+async function refresh() {
+  if (busy) return;
+  state = await api(`/api/bills/${BILL}`);
+  if (me && !state.people.some(p => p.id === me)) { me = null; localStorage.removeItem(KEY); }
+  render();
+}
+
+function myShares(itemId) {
+  const c = state.claims.find(c => c.item_id === itemId && c.person_id === me);
+  return c ? c.shares : 0;
+}
+
+async function claim(itemId, shares) {
+  busy = true;
+  tick();
+  try {
+    state = await api(`/api/bills/${BILL}/claims`, { method: 'POST', body: { person_id: me, item_id: itemId, shares } });
+    render();
+  } catch (e) {
+    alert(e.message);
+  } finally { busy = false; }
+}
+
+function render() {
+  const cur = state.bill.currency;
+  const b = state.bill;
+  document.getElementById('join').classList.toggle('hidden', !!me);
+  document.getElementById('main').classList.toggle('hidden', !me);
+  document.getElementById('tab').classList.toggle('hidden', !me);
+  document.getElementById('joinLede').textContent =
+    `${b.title || 'A bill'}${b.paid_by ? ', paid by ' + b.paid_by : ''} · ${state.items.length} items · ${money(state.totals.grand_total, cur)} in total`;
+  if (!me) return;
+
+  const nameOf = Object.fromEntries(state.people.map(p => [p.id, p]));
+  const rows = document.getElementById('rows');
+  rows.innerHTML = '';
+  const open = !b.locked;
+  document.getElementById('head').textContent = open ? 'Tap what you had' : 'Final split';
+
+  const anyTranslated = state.items.some(i => i.name_src);
+  document.getElementById('srcBar').classList.toggle('hidden', !anyTranslated);
+  document.getElementById('srcHint').textContent = showSrc ? 'Showing what the receipt says' : 'Item names were translated';
+  document.getElementById('srcBtn').textContent = showSrc ? 'Show translation' : 'Show receipt wording';
+
+  for (const item of state.items) {
+    const mine = myShares(item.id);
+    const claimers = state.claims.filter(c => c.item_id === item.id);
+    const pool = claimers.reduce((a, c) => a + c.shares, 0);
+    const myCost = pool ? item.total * (mine / pool) : 0;
+    const primary = showSrc && item.name_src ? item.name_src : item.name;
+    const secondary = showSrc && item.name_src ? item.name : item.name_src;
+
+    const row = el('div', {
+      class: 'row' + (mine ? ' mine' : ''),
+      role: open ? 'button' : null,
+      tabindex: open ? '0' : null,
+      'aria-pressed': open ? (mine ? 'true' : 'false') : null,
+      style: open ? null : 'cursor:default',
+      onclick: () => open && claim(item.id, mine ? 0 : 1),
+      onkeydown: (e) => { if (open && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); claim(item.id, mine ? 0 : 1); } },
+    });
+    row.append(
+      el('span', { class: 'qty', text: item.qty > 1 ? item.qty + '×' : '1' }),
+      el('span', { class: 'name' },
+        document.createTextNode(primary),
+        secondary ? el('span', { class: 'src', text: secondary }) : null,
+        mine ? el('span', { class: 'sub', text: `your share ${money(myCost, cur)}` }) : null),
+      el('span', { class: 'price', text: money(item.total, cur) }),
+    );
+
+    const rail = el('div', { class: 'rail' });
+    if (open && mine && item.qty > 1) {
+      const step = (d) => (e) => { e.stopPropagation(); claim(item.id, Math.max(0, mine + d)); };
+      rail.append(el('span', { class: 'stepper' },
+        el('button', { onclick: step(-1), 'aria-label': 'One fewer ' + primary }, '−'),
+        el('span', { class: 'qty', text: String(mine) }),
+        el('button', { onclick: step(1), 'aria-label': 'One more ' + primary }, '+')));
+    }
+    for (const c of claimers) {
+      const p = nameOf[c.person_id];
+      if (!p) continue;
+      rail.append(el('span', { class: 'chip', style: chipStyle(p.color), text: c.shares > 1 ? `${p.name} ×${c.shares}` : p.name }));
+    }
+    row.append(rail);
+    rows.append(row);
+  }
+
+  const mineRow = state.totals.rows.find(r => r.person_id === me);
+  document.getElementById('mySum').textContent = money(mineRow ? mineRow.owes : 0, cur);
+  const iAmPayer = b.paid_by && mineRow && b.paid_by.toLowerCase() === mineRow.name.toLowerCase();
+  document.getElementById('payTo').textContent =
+    iAmPayer ? 'your own share of what you paid' : (b.paid_by ? 'to ' + b.paid_by : '');
+  document.getElementById('lede').textContent =
+    `${b.title || 'Bill'} · ${money(state.totals.grand_total, cur)} on the table`;
+
+  const warn = document.getElementById('warn');
+  warn.innerHTML = '';
+  if (state.totals.unclaimed_total > 0) {
+    const n = state.totals.unclaimed_items.length;
+    warn.append(el('div', { class: 'note' },
+      b.unclaimed_mode === 'equal'
+        ? `${n} item${n > 1 ? 's' : ''} worth ${money(state.totals.unclaimed_total, cur)} nobody has claimed — split equally across everyone here for now.`
+        : `${n} item${n > 1 ? 's' : ''} worth ${money(state.totals.unclaimed_total, cur)} nobody has claimed. ${b.paid_by || 'Whoever paid'} covers those.`));
+  }
+
+  const tally = document.getElementById('tally');
+  tally.innerHTML = '';
+  for (const r of state.totals.rows) {
+    tally.append(el('div', { class: 'line' },
+      el('span', { class: 'who' },
+        el('span', { class: 'dot', style: chipStyle(r.color) }),
+        el('b', { text: r.name + (r.person_id === me ? ' (you)' : '') })),
+      el('span', { class: 'amt', text: money(r.owes, cur) })));
+  }
+  tally.append(el('div', { class: 'line foot' },
+    el('span', { text: `Items ${money(state.totals.subtotal, cur)} + tip ${money(state.totals.tip_total, cur)}` }),
+    el('span', { class: 'amt', text: money(state.totals.grand_total, cur) })));
+
+  document.getElementById('foot').textContent = state.totals.tip_total
+    ? (b.tip_mode === 'equal'
+        ? `Tip of ${money(state.totals.tip_total, cur)} split equally.`
+        : `Tip of ${money(state.totals.tip_total, cur)} shared in proportion to what each person ate.`)
+    : 'No tip on this bill.';
+}
+
+document.getElementById('srcBtn').onclick = () => {
+  showSrc = !showSrc;
+  localStorage.setItem(SRCKEY, showSrc ? '1' : '0');
+  render();
+};
+
+document.getElementById('joinBtn').onclick = join;
+document.getElementById('myName').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+
+async function join() {
+  const name = document.getElementById('myName').value.trim();
+  const err = document.getElementById('joinErr');
+  if (!name) { err.textContent = 'Enter a name first.'; err.classList.remove('hidden'); return; }
+  try {
+    const person = await api(`/api/bills/${BILL}/people`, { method: 'POST', body: { name } });
+    me = person.id;
+    localStorage.setItem(KEY, me);
+    await refresh();
+  } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
+}
+
+document.getElementById('switch').onclick = () => {
+  localStorage.removeItem(KEY); me = null;
+  document.getElementById('myName').value = '';
+  render();
+};
+
+refresh();
+setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh().catch(() => {}); });
+</script>
+{% endblock %}

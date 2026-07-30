@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Zeche — new bill{% endblock %}
+{% block content %}
+
+<h2>New bill</h2>
+<p class="lede">Photograph the receipt, check what it read, then send the link around the table.</p>
+
+<label class="shot" id="drop">
+  <input type="file" id="photo" accept="image/*" capture="environment">
+  <span class="lens">📷</span>
+  <span class="big" id="shotLabel">Photograph the receipt</span>
+  <span class="small">Flat, in focus, filling the frame</span>
+  <img id="preview" class="hidden" alt="">
+</label>
+
+<label class="field">
+  <span>Where</span>
+  <input type="text" id="title" placeholder="Cafe Sperl" autocomplete="off" enterkeyhint="next">
+</label>
+
+<label class="field">
+  <span>Who paid</span>
+  <input type="text" id="paidBy" placeholder="Your name" autocomplete="name" enterkeyhint="next">
+</label>
+
+<div class="pair" style="margin-bottom:14px">
+  <label class="field" style="margin:0">
+    <span>Tip</span>
+    <input type="number" id="tip" inputmode="decimal" step="0.10" min="0" placeholder="0.00">
+  </label>
+  <label class="field" style="margin:0">
+    <span>Currency</span>
+    <input type="text" id="currency" value="€" maxlength="4">
+  </label>
+</div>
+
+<label class="toggle" id="trWrap">
+  <input type="checkbox" id="translate" checked>
+  <span class="knob"></span>
+  <span>
+    <b id="trTitle">Translate the items</b>
+    <small id="trNote">Checking…</small>
+  </span>
+</label>
+
+<label class="toggle">
+  <input type="checkbox" id="tipEqual" checked>
+  <span class="knob"></span>
+  <span>
+    <b>Split the tip equally</b>
+    <small>Off: the tip is shared in proportion to what each person ate.</small>
+  </span>
+</label>
+
+<label class="toggle">
+  <input type="checkbox" id="unclaimedEqual" checked>
+  <span class="knob"></span>
+  <span>
+    <b>Share leftover items equally</b>
+    <small>Off: anything nobody claims stays on the person who paid.</small>
+  </span>
+</label>
+
+<div style="margin-top:18px"><button class="primary" id="go">Read the receipt</button></div>
+<p class="spin hidden" id="status"></p>
+
+{% endblock %}
+{% block script %}
+<script>
+const photo = document.getElementById('photo');
+const preview = document.getElementById('preview');
+const shotLabel = document.getElementById('shotLabel');
+const status = document.getElementById('status');
+const go = document.getElementById('go');
+let TARGET = 'en';
+
+api('/api/config').then(cfg => {
+  TARGET = cfg.translate_target || 'en';
+  const lang = new Intl.DisplayNames([TARGET], { type: 'language' }).of(TARGET) || TARGET;
+  document.getElementById('trTitle').textContent = `Translate the items to ${lang}`;
+  if (cfg.translate) {
+    document.getElementById('trNote').textContent =
+      'Item names get translated. The words printed on the receipt stay visible underneath.';
+  } else {
+    document.getElementById('trNote').textContent =
+      'No translation service is configured on this server.';
+    document.getElementById('translate').checked = false;
+    document.getElementById('translate').disabled = true;
+    document.getElementById('trWrap').classList.add('off');
+  }
+}).catch(() => {});
+
+photo.addEventListener('change', () => {
+  const f = photo.files[0];
+  if (!f) return;
+  shotLabel.textContent = 'Photo ready';
+  preview.src = URL.createObjectURL(f);
+  preview.classList.remove('hidden');
+  document.getElementById('drop').classList.add('filled');
+});
+
+go.addEventListener('click', async () => {
+  const fd = new FormData();
+  if (photo.files[0]) fd.append('image', photo.files[0]);
+  fd.append('title', val('title'));
+  fd.append('paid_by', val('paidBy'));
+  fd.append('currency', val('currency') || '€');
+  fd.append('tip_amount', parseMoney(val('tip')));
+  fd.append('tip_mode', document.getElementById('tipEqual').checked ? 'equal' : 'proportional');
+  fd.append('unclaimed_mode', document.getElementById('unclaimedEqual').checked ? 'equal' : 'ignore');
+  fd.append('translate_to', document.getElementById('translate').checked ? TARGET : '');
+
+  go.disabled = true;
+  say(photo.files[0] ? 'Reading the receipt. Takes a few seconds — longer if it is translating.' : 'Creating the bill…');
+  try {
+    const data = await api('/api/bills', { method: 'POST', body: fd });
+    location.href = data.edit_url;
+  } catch (e) {
+    go.disabled = false;
+    say(e.message + ' — try again, or create the bill without a photo and type the items in.');
+  }
+});
+
+function val(id) { return document.getElementById(id).value.trim(); }
+function say(t) { status.textContent = t; status.classList.remove('hidden'); }
+</script>
+{% endblock %}
