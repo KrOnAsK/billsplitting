@@ -143,7 +143,7 @@ async def create_bill(
     translate_to: str = Form(""),
 ):
     bill_id, token = sid(6), sid(16)
-    image_name, parsed_items, stated_total, raw_text = None, [], None, ""
+    image_name, parsed_items, stated_total, raw_text, place = None, [], None, "", ""
 
     if image is not None and image.filename:
         data = await image.read()
@@ -161,6 +161,7 @@ async def create_bill(
             parsed_items = result.items
             stated_total = result.stated_total
             raw_text = result.raw_text
+            place = result.place
         except Exception as exc:  # OCR failure still gets you a usable bill
             raw_text = f"OCR failed: {exc}"
 
@@ -177,7 +178,7 @@ async def create_bill(
                                   tip_mode, unclaimed_mode, stated_total, translate_to,
                                   image_name, raw_text, created_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (bill_id, token, title.strip(), paid_by.strip(), currency.strip() or "€",
+            (bill_id, token, title.strip() or place, paid_by.strip(), currency.strip() or "€",
              tip_amount, tip_mode, unclaimed_mode, stated_total, target,
              image_name, raw_text, now()),
         )

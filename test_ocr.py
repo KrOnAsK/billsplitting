@@ -1,0 +1,56 @@
+"""Parser check — run with `python test_ocr.py`. No pytest, no tesseract needed."""
+from app.ocr import parse_lines
+
+ROMANIAN = """Restaurant Valahia
+Nota de plata
+Cuptor3                    Andreea
+Data 10.07.2026            Ora 19:03
+Cant  Denumire            Pret Valoare
+4   APA MIN/PLATA 0.5l   X  8.50 34.00
+1   BUCUR LA HALBA       X 15.50 15.50
+2   GAMA PEPSI 0.33l     X 11.50 23.00
+5   MITITEI              X  9.00 45.00
+1   SUPA GULAS HRIBI 300gr X 22.00 22.00
+Total                        583.50
+(Baza) TVA 11                457.66
+TVA 11                        50.34
+Sugestie bacsis restaurant
+50Lei Bacsis =            642.00Lei
+"""
+
+AUSTRIAN = """Gasthaus Zum Ochsen
+Tisch 4                 Kellner: Eva
+2 Ottakringer 0,5l      4,20    8,40 A
+1 Wiener Schnitzel             18,90 A
+Summe                          27,30
+MwSt 10%                        2,48
+"""
+
+
+def check(text, want_items, want_total, want_place):
+    r = parse_lines(text)
+    got = [(i.name, i.qty, i.total) for i in r.items]
+    assert got == want_items, got
+    assert r.stated_total == want_total, r.stated_total
+    assert r.place == want_place, r.place
+
+
+check(
+    ROMANIAN,
+    [
+        ("APA MIN/PLATA 0.5l", 4.0, 34.0),
+        ("BUCUR LA HALBA", 1.0, 15.5),
+        ("GAMA PEPSI 0.33l", 2.0, 23.0),
+        ("MITITEI", 5.0, 45.0),
+        ("SUPA GULAS HRIBI 300gr", 1.0, 22.0),
+    ],
+    583.50,
+    "Restaurant Valahia",
+)
+check(
+    AUSTRIAN,
+    [("Ottakringer 0,5l", 2.0, 8.4), ("Wiener Schnitzel", 1.0, 18.9)],
+    27.30,
+    "Gasthaus Zum Ochsen",
+)
+print("ocr parser OK")

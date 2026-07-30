@@ -1,11 +1,12 @@
 FROM python:3.12-slim
 
-# tesseract + the German and English language data. Add more with
-# tesseract-ocr-fra, -ita, -spa ... and set ZECHE_OCR_LANG accordingly.
+# tesseract + language data. Add more with tesseract-ocr-fra, -ita, -spa ...
+# and set ZECHE_OCR_LANG accordingly.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         tesseract-ocr \
         tesseract-ocr-deu \
         tesseract-ocr-eng \
+        tesseract-ocr-ron \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /srv
@@ -15,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 
 ENV ZECHE_DATA=/data \
-    ZECHE_OCR_LANG=deu+eng \
+    ZECHE_OCR_LANG=deu+eng+ron \
     PYTHONUNBUFFERED=1
 VOLUME /data
 EXPOSE 8080

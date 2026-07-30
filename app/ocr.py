@@ -31,6 +31,13 @@ PRICE_END = re.compile(
 )
 PRICE_ANY = re.compile(r"-?\d{1,4}[.,]\d{2}")
 
+# The unit-price column that sits between the name and the line total:
+# "4 APA MIN/PLATA 0.5l X 8.50 | 34.00". Anchored at the end so sizes printed
+# inside the name ("0.33l", "300gr") survive.
+UNIT_PRICE_TAIL = re.compile(
+    r"\s*(?:[xX*@]\s*)?-?\d{1,4}[.,]\d{2}\s*(?:€|EUR|CHF|\$|lei|ron)?\s*$", re.IGNORECASE
+)
+
 # "2 x", "2x", "2 Stk", "3 St.", "2"
 QTY_PREFIX = re.compile(
     r"^(?P<qty>\d{1,2})\s*(?:[xX*]|Stk\.?|St\.?|Stck\.?)?\s+(?=\D)"
@@ -42,7 +49,8 @@ NOISE = re.compile(
     r"""\b(
         summe | zwischensumme | gesamt | gesamtbetrag | total | subtotal |
         zu\s*zahlen | betrag | endbetrag | rechnung | rechnungsnr | beleg |
-        mwst | ust | steuer | netto | brutto | tax | vat |
+        mwst | ust | steuer | netto | brutto | tax | vat | tva | iva | baza |
+        nota\s*de\s*plata | bacsis | bacșis |
         trinkgeld | tip | bar | karte | kartenzahlung | bankomat | visa |
         maestro | mastercard | ec\s*cash | kreditkarte | gegeben | rueckgeld |
         rückgeld | wechselgeld | change | tisch | kellner | bedienung |
@@ -55,6 +63,19 @@ NOISE = re.compile(
 
 TOTAL_LINE = re.compile(
     r"\b(summe|gesamt(betrag)?|total|zu\s*zahlen|endbetrag)\b", re.IGNORECASE
+)
+
+# Words that mark a header line as the name of the place rather than the
+# receipt's paperwork. Checked before NOISE, because "bar" is in both.
+PLACE_HINT = re.compile(
+    r"""\b(
+        restaurant | ristorante | restaurante | cafe | café | caffe | kaffee |
+        bar | pizzeria | trattoria | osteria | taverna | bistro | brasserie |
+        gasthaus | gasthof | wirtshaus | heuriger | beisl | stüberl |
+        hotel | pub | imbiss | kebap | kebab | sushi | grill | bakery |
+        bäckerei | konditorei | berăria | berarie | crama | pensiune
+    )\b""",
+    re.IGNORECASE | re.VERBOSE,
 )
 
 
@@ -93,7 +114,9 @@ def read_text(data: bytes, lang: str = "deu+eng") -> str:
 
     img = preprocess(data)
     best_text, best_score = "", -1
-    for psm in (6, 4):
+    # 6 = one uniform block, 4 = one column, 11 = sparse text. 11 is the one
+    # that copes when the receipt is only part of the frame (hand, table, etc).
+    for psm in (6, 4, 11):
         try:
             text = pytesseract.image_to_string(
                 img, lang=lang, config=f"--psm {psm} -c preserve_interword_spaces=1"
@@ -111,13 +134,31 @@ class ParseResult:
     items: list[ParsedItem]
     stated_total: float | None
     raw_text: str
+    place: str = ""
 
     def to_dict(self):
         return {
             "items": [asdict(i) for i in self.items],
             "stated_total": self.stated_total,
             "raw_text": self.raw_text,
+            "place": self.place,
         }
+
+
+def guess_place(text: str, limit: int = 10) -> str:
+    """The restaurant name, taken from the header lines above the items."""
+    fallback = ""
+    for raw in text.splitlines()[:limit]:
+        line = re.sub(r"\s{2,}", " ", raw).strip(" \t*=|.-–—_")
+        if not 3 <= len(line) <= 40 or PRICE_ANY.search(line):
+            continue
+        if len(re.findall(r"[^\W\d_]", line)) < 3:  # needs real letters
+            continue
+        if PLACE_HINT.search(line):
+            return line
+        if not fallback and not NOISE.search(line):
+            fallback = line
+    return fallback
 
 
 def parse_lines(text: str) -> ParseResult:
@@ -144,9 +185,9 @@ def parse_lines(text: str) -> ParseResult:
             continue
 
         # A line like "2 Ottakringer 4,20 8,40" carries unit price + total.
-        # Everything before the final price that still looks like money is a
-        # unit price, so drop it from the name.
-        head = PRICE_ANY.sub(" ", head).strip(" \t-–—:")
+        # Drop that trailing unit price, plus the "x" some registers put in
+        # front of it, so only the name is left.
+        head = UNIT_PRICE_TAIL.sub("", head).strip(" \t-–—:")
 
         qty = 1.0
         qm = QTY_PREFIX.match(head)
@@ -167,7 +208,9 @@ def parse_lines(text: str) -> ParseResult:
 
         items.append(ParsedItem(name=name, qty=qty, total=round(price, 2)))
 
-    return ParseResult(items=items, stated_total=stated_total, raw_text=text)
+    return ParseResult(
+        items=items, stated_total=stated_total, raw_text=text, place=guess_place(text)
+    )
 
 
 def scan(data: bytes, lang: str = "deu+eng") -> ParseResult:
