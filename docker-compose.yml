@@ -10,7 +10,7 @@ services:
       - ./data:/data
     environment:
       ZECHE_BASE_URL: ${ZECHE_BASE_URL:-https://bill.kronask.cc}
-      ZECHE_OCR_LANG: ${ZECHE_OCR_LANG:-deu+eng}
+      ZECHE_OCR_LANG: ${ZECHE_OCR_LANG:-deu+eng+ron}
       ZECHE_MAX_UPLOAD_MB: ${ZECHE_MAX_UPLOAD_MB:-12}
 
       # Translation. Options: none | libretranslate | ollama | openai
@@ -38,7 +38,7 @@ services:
     user: "0:0"
     environment:
       # Each pair is a ~100 MB model download on first boot. Keep the list short.
-      LT_LOAD_ONLY: ${LT_LOAD_ONLY:-en,de,fr,it,es}
+      LT_LOAD_ONLY: ${LT_LOAD_ONLY:-en,de,fr,it,es,ro}
       LT_UPDATE_MODELS: "true"
       LT_DISABLE_WEB_UI: "true"
       LT_THREADS: "2"

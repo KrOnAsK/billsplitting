@@ -197,6 +197,15 @@ button.wide { width: 100%; }
 .note.ok { border-left-color: var(--mint); }
 .note.info { border-left-color: var(--amber); }
 
+.scanned { margin: 14px 0; font-size: 14px; }
+.scanned summary { color: var(--muted); cursor: pointer; padding: 6px 0; }
+.scanned pre {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px; margin: 8px 0 0; max-height: 45vh; overflow: auto;
+  font: 12px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* share sheet */
 .qrcard {
   background: var(--panel); border: 1px solid var(--line); border-radius: 16px;

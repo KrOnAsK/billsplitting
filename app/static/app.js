@@ -36,6 +36,37 @@ function el(tag, attrs = {}, ...kids) {
 
 function chipStyle(color) { return `background:${color}`; }
 
+// Currency picker. A <datalist> is the browser's own searchable combobox — you
+// still get a free-text field, so an odd currency nobody listed can be typed in.
+// Value is what gets printed on the bill, so it stays short.
+const CURRENCIES = [
+  ['€', 'Euro'], ['$', 'US dollar'], ['£', 'Pound sterling'], ['CHF', 'Swiss franc'],
+  ['RON', 'Romanian leu'], ['PLN', 'Polish złoty'], ['CZK', 'Czech koruna'],
+  ['HUF', 'Hungarian forint'], ['BGN', 'Bulgarian lev'], ['RSD', 'Serbian dinar'],
+  ['MDL', 'Moldovan leu'], ['ALL', 'Albanian lek'], ['MKD', 'Macedonian denar'],
+  ['BAM', 'Bosnian mark'], ['₺', 'Turkish lira'], ['SEK', 'Swedish krona'],
+  ['NOK', 'Norwegian krone'], ['DKK', 'Danish krone'], ['ISK', 'Icelandic króna'],
+  ['₴', 'Ukrainian hryvnia'], ['₽', 'Russian rouble'], ['₾', 'Georgian lari'],
+  ['CAD', 'Canadian dollar'], ['AUD', 'Australian dollar'], ['NZD', 'New Zealand dollar'],
+  ['¥', 'Japanese yen'], ['CNY', 'Chinese yuan'], ['₩', 'Korean won'],
+  ['₹', 'Indian rupee'], ['฿', 'Thai baht'], ['₫', 'Vietnamese dong'],
+  ['IDR', 'Indonesian rupiah'], ['MYR', 'Malaysian ringgit'], ['SGD', 'Singapore dollar'],
+  ['HKD', 'Hong Kong dollar'], ['₱', 'Philippine peso'], ['TWD', 'Taiwan dollar'],
+  ['₪', 'Israeli shekel'], ['AED', 'UAE dirham'], ['SAR', 'Saudi riyal'],
+  ['EGP', 'Egyptian pound'], ['MAD', 'Moroccan dirham'], ['TND', 'Tunisian dinar'],
+  ['ZAR', 'South African rand'], ['MXN', 'Mexican peso'], ['R$', 'Brazilian real'],
+  ['ARS', 'Argentine peso'], ['CLP', 'Chilean peso'], ['COP', 'Colombian peso'],
+  ['PEN', 'Peruvian sol'],
+];
+
+(function currencyList() {
+  const list = el('datalist', { id: 'currencies' });
+  for (const [value, name] of CURRENCIES) {
+    list.append(el('option', { value, label: `${value} — ${name}`, text: name }));
+  }
+  document.body.append(list);
+})();
+
 // A short buzz on claim so you can tap without watching the screen.
 function tick() { if (navigator.vibrate) navigator.vibrate(8); }
 

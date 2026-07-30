@@ -5,6 +5,11 @@
 <h2>Check what it read</h2>
 <p class="lede" id="lede">Loading…</p>
 
+<label class="field">
+  <span>Where</span>
+  <input type="text" id="title" placeholder="Cafe Sperl" autocomplete="off">
+</label>
+
 <div id="check"></div>
 <div id="rows"></div>
 
@@ -12,6 +17,11 @@
   <button id="add">+ Add an item</button>
   <button id="retranslate" class="hidden">Translate again</button>
 </div>
+
+<details id="scanned" class="scanned hidden">
+  <summary>What the scan actually read</summary>
+  <pre id="rawText"></pre>
+</details>
 
 <h2>Tip &amp; leftovers</h2>
 <div class="pair">
@@ -21,7 +31,8 @@
   </label>
   <label class="field" style="margin:0">
     <span>Currency</span>
-    <input type="text" id="currency" maxlength="4">
+    <input type="text" id="currency" maxlength="4" list="currencies"
+           autocomplete="off" placeholder="Search or type">
   </label>
 </div>
 
@@ -139,6 +150,15 @@ async function load() {
   document.getElementById('lede').textContent = state.items.length
     ? `${state.items.length} items${b.title ? ' at ' + b.title : ''}. Fix anything the scan got wrong.`
     : 'Nothing was read from the photo. Type the items in below.';
+  // Open by default when the scan came back empty — the raw text is the only
+  // way to tell "the photo was unreadable" from "the parser missed the lines".
+  if (b.raw_text) {
+    const panel = document.getElementById('scanned');
+    document.getElementById('rawText').textContent = b.raw_text;
+    panel.classList.remove('hidden');
+    panel.open = !state.items.length;
+  }
+  document.getElementById('title').value = b.title || '';
   document.getElementById('tip').value = Number(b.tip_amount).toFixed(2);
   document.getElementById('currency').value = b.currency;
   document.getElementById('tipEqual').checked = b.tip_mode === 'equal';
@@ -166,6 +186,7 @@ async function save() {
   state = await api(`/api/bills/${BILL}?t=${TOKEN}`, {
     method: 'PUT',
     body: {
+      title: document.getElementById('title').value.trim(),
       currency: document.getElementById('currency').value.trim() || '€',
       tip_amount: parseMoney(document.getElementById('tip').value),
       tip_mode: document.getElementById('tipEqual').checked ? 'equal' : 'proportional',
