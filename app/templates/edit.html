@@ -174,8 +174,14 @@ async function load() {
     document.getElementById('triLookup').classList.add('hidden');
     document.getElementById('triLede').textContent =
       'No tricount client on this server — copy the numbers and type them into the app.';
-  } else if (state.bill.tricount_key || cfg.tricount_default_key) {
-    triLink.value = 'https://tricount.com/' + (state.bill.tricount_key || cfg.tricount_default_key);
+  } else if (state.bill.tricount_key) {
+    triLink.value = 'https://tricount.com/' + state.bill.tricount_key;
+  } else {
+    // The trip's tricount beats the server-wide default — you're on holiday
+    // with these people, not the ones from the last one.
+    const trip = getTrip();
+    triLink.value = (trip && trip.tricount)
+      || (cfg.tricount_default_key ? 'https://tricount.com/' + cfg.tricount_default_key : '');
   }
   if (state.bill.tricount_tx) triSay('This bill has already been added to the tricount.', '');
   if (cfg.translate) document.getElementById('retranslate').classList.remove('hidden');

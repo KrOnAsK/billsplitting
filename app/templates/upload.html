@@ -5,6 +5,10 @@
 <h2>New bill</h2>
 <p class="lede">Photograph the receipt, check what it read, then send the link around the table.</p>
 
+<p class="tripline hidden" id="tripLine">
+  <span id="tripWhich"></span> · <a href="/">change</a>
+</p>
+
 <label class="shot" id="drop">
   <input type="file" id="photo" accept="image/*">
   <span class="lens">📷</span>
@@ -80,20 +84,19 @@ const status = document.getElementById('status');
 const go = document.getElementById('go');
 let TARGET = 'en';
 
-// Sticks for the whole trip — you cross one border, not one border per bill.
-const LANG_KEY = 'zeche.ocrLang';
-
-function fillLangs(cfg) {
-  const sel = document.getElementById('ocrLang');
-  sel.append(el('option', { value: '', text: `Server default — ${cfg.ocr_lang_label}` }));
-  for (const l of cfg.ocr_langs || []) sel.append(el('option', { value: l.code, text: l.label }));
-  const saved = localStorage.getItem(LANG_KEY) || '';
-  if ([...sel.options].some(o => o.value === saved)) sel.value = saved;
-  sel.onchange = () => localStorage.setItem(LANG_KEY, sel.value);
+// Everything the trip already answered, so a second bill in the same country
+// is just the photo. Anything changed here is for this bill only — the trip
+// itself is edited from the home page.
+const TRIP = getTrip();
+if (TRIP) {
+  document.getElementById('currency').value = TRIP.currency || '€';
+  document.getElementById('paidBy').value = TRIP.paidBy || '';
+  document.getElementById('tripWhich').textContent = TRIP.name || 'On a trip';
+  document.getElementById('tripLine').classList.remove('hidden');
 }
 
 api('/api/config').then(cfg => {
-  fillLangs(cfg);
+  fillLangSelect(document.getElementById('ocrLang'), cfg, TRIP && TRIP.ocrLang);
   TARGET = cfg.translate_target || 'en';
   const lang = new Intl.DisplayNames([TARGET], { type: 'language' }).of(TARGET) || TARGET;
   document.getElementById('trTitle').textContent = `Translate the items to ${lang}`;
@@ -106,6 +109,9 @@ api('/api/config').then(cfg => {
     document.getElementById('translate').checked = false;
     document.getElementById('translate').disabled = true;
     document.getElementById('trWrap').classList.add('off');
+  }
+  if (cfg.translate && TRIP && TRIP.translate === false) {
+    document.getElementById('translate').checked = false;
   }
 }).catch(() => {});
 

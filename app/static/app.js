@@ -36,6 +36,26 @@ function el(tag, attrs = {}, ...kids) {
 
 function chipStyle(color) { return `background:${color}`; }
 
+// The trip: the answers that stay the same for a fortnight — currency, receipt
+// language, who usually pays. Kept on this device rather than in the database,
+// because only whoever photographs the receipts ever needs them. Everyone else
+// gets a link.
+const TRIP_KEY = 'zeche.trip';
+
+function getTrip() {
+  try { return JSON.parse(localStorage.getItem(TRIP_KEY)) || null; } catch { return null; }
+}
+function saveTrip(trip) { localStorage.setItem(TRIP_KEY, JSON.stringify(trip)); }
+function endTrip() { localStorage.removeItem(TRIP_KEY); }
+
+// Only languages this server actually has packs for, so the picker can't ask
+// tesseract for something that isn't installed.
+function fillLangSelect(sel, cfg, chosen) {
+  sel.append(el('option', { value: '', text: `Server default — ${cfg.ocr_lang_label}` }));
+  for (const l of cfg.ocr_langs || []) sel.append(el('option', { value: l.code, text: l.label }));
+  if ([...sel.options].some(o => o.value === (chosen || ''))) sel.value = chosen || '';
+}
+
 // Currency picker. A <datalist> is the browser's own searchable combobox — you
 // still get a free-text field, so an odd currency nobody listed can be typed in.
 // Value is what gets printed on the bill, so it stays short.

@@ -91,6 +91,11 @@ def bill_state(bill_id: str) -> dict:
 # --------------------------------------------------------------------------- #
 
 @app.get("/")
+def page_home(request: Request):
+    return templates.TemplateResponse(request, "home.html")
+
+
+@app.get("/new")
 def page_upload(request: Request):
     return templates.TemplateResponse(request, "upload.html")
 

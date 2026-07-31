@@ -197,6 +197,32 @@ button.wide { width: 100%; }
 .note.ok { border-left-color: var(--mint); }
 .note.info { border-left-color: var(--amber); }
 
+/* home page */
+.steps { margin: 0 0 26px; padding-left: 20px; color: var(--muted); line-height: 1.55; }
+.steps li { margin-bottom: 10px; }
+.steps b { color: var(--paper); font-weight: 500; }
+
+.tripcard {
+  display: flex; flex-direction: column; gap: 4px; padding: 16px;
+  background: var(--panel); border: 1px solid var(--line);
+  border-left: 2px solid var(--amber); border-radius: var(--r);
+}
+.tripcard b { font: 500 18px var(--display); }
+.tripcard .small { color: var(--muted); font-size: 13px; }
+
+.tripline {
+  margin: -6px 0 16px; font: 500 12px var(--mono); color: var(--muted);
+  letter-spacing: .04em;
+}
+
+/* an <a> that has to look like the primary button */
+a.btn {
+  display: block; text-align: center; text-decoration: none;
+  min-height: var(--tap); padding: 14px; border-radius: var(--r);
+  font: 500 16px var(--body);
+}
+a.btn.primary { background: var(--amber); color: var(--ink); }
+
 .scanned { margin: 14px 0; font-size: 14px; }
 .scanned summary { color: var(--muted); cursor: pointer; padding: 6px 0; }
 .scanned pre {
