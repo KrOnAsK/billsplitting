@@ -38,6 +38,8 @@ services:
     user: "0:0"
     environment:
       # Each pair is a ~100 MB model download on first boot. Keep the list short.
+      # Romanian is in here because receipts in ro are the reason translation
+      # exists on this deployment; drop it and item names come back unchanged.
       LT_LOAD_ONLY: ${LT_LOAD_ONLY:-en,de,fr,it,es,ro}
       LT_UPDATE_MODELS: "true"
       LT_DISABLE_WEB_UI: "true"

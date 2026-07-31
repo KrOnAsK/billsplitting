@@ -105,7 +105,8 @@ function card(item) {
     el('div', { class: 'top' }, name,
       el('button', { class: 'x', title: 'Remove', 'aria-label': 'Remove ' + item.name, onclick: () => { box.remove(); checkPanel(); } }, '×')),
     el('div', { class: 'bot' }, qty, el('span', { class: 'times', text: '×' }), total),
-    item.name_src ? el('div', { class: 'src', text: 'receipt: ' + item.name_src }) : null);
+    item.name_src && item.name_src !== item.name
+      ? el('div', { class: 'src', text: 'receipt: ' + item.name_src }) : null);
   box.dataset.id = item.id || '';
   box.dataset.src = item.name_src || '';
   return box;

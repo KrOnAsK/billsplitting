@@ -127,7 +127,8 @@ function render() {
   const open = !b.locked;
   document.getElementById('head').textContent = open ? 'Tap what you had' : 'Final split';
 
-  const anyTranslated = state.items.some(i => i.name_src);
+  // name_src is now always stored, so "was it translated" is a comparison.
+  const anyTranslated = state.items.some(i => i.name_src && i.name_src !== i.name);
   document.getElementById('srcBar').classList.toggle('hidden', !anyTranslated);
   document.getElementById('srcHint').textContent = showSrc ? 'Showing what the receipt says' : 'Item names were translated';
   document.getElementById('srcBtn').textContent = showSrc ? 'Show translation' : 'Show receipt wording';
@@ -137,8 +138,9 @@ function render() {
     const claimers = state.claims.filter(c => c.item_id === item.id);
     const pool = claimers.reduce((a, c) => a + c.shares, 0);
     const myCost = pool ? item.total * (mine / pool) : 0;
-    const primary = showSrc && item.name_src ? item.name_src : item.name;
-    const secondary = showSrc && item.name_src ? item.name : item.name_src;
+    const differs = item.name_src && item.name_src !== item.name;
+    const primary = showSrc && differs ? item.name_src : item.name;
+    const secondary = differs ? (showSrc ? item.name : item.name_src) : null;
 
     const row = el('div', {
       class: 'row' + (mine ? ' mine' : ''),

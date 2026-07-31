@@ -348,8 +348,11 @@ async def create_bill(
             cur.execute(
                 "INSERT INTO items (id, bill_id, position, name, name_src, qty, total)"
                 " VALUES (?,?,?,?,?,?,?)",
-                (sid(), bill_id, pos, shown, it.name if shown != it.name else None,
-                 it.qty, it.total),
+                # name_src always holds what the paper says, even when the
+                # translation came back identical. It used to double as a "was
+                # translated" flag, so a language the translator doesn't speak
+                # left you with no way to see the printed wording at all.
+                (sid(), bill_id, pos, shown, it.name, it.qty, it.total),
             )
 
     return {"id": bill_id, "token": token, "items_found": len(parsed_items),
@@ -532,7 +535,7 @@ async def translate_items(bill_id: str, payload: TranslateIn, t: str = ""):
         for item, src, shown in zip(items, sources, out):
             cur.execute(
                 "UPDATE items SET name=?, name_src=? WHERE id=?",
-                (shown, src if shown != src else None, item["id"]),
+                (shown, src, item["id"]),
             )
     return bill_state(bill_id)
 
