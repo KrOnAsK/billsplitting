@@ -14,6 +14,25 @@ _lock = threading.Lock()
 _conn: sqlite3.Connection | None = None
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS trips (
+    id           TEXT PRIMARY KEY,
+    admin_token  TEXT NOT NULL,
+    name         TEXT NOT NULL DEFAULT '',
+    currency     TEXT NOT NULL DEFAULT '€',
+    ocr_lang     TEXT NOT NULL DEFAULT '',
+    translate_to TEXT NOT NULL DEFAULT '',
+    tricount_key TEXT NOT NULL DEFAULT '',
+    paid_by      TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trip_members (
+    id         TEXT PRIMARY KEY,
+    trip_id    TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    color      TEXT NOT NULL,
+    tricount_member TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bills (
     id              TEXT PRIMARY KEY,
     admin_token     TEXT NOT NULL,
@@ -28,6 +47,7 @@ CREATE TABLE IF NOT EXISTS bills (
     tricount_tx     TEXT,
     translate_to    TEXT NOT NULL DEFAULT '',
     ocr_lang        TEXT NOT NULL DEFAULT '',
+    trip_id         TEXT REFERENCES trips(id) ON DELETE SET NULL,
     image_name      TEXT,
     raw_text        TEXT NOT NULL DEFAULT '',
     locked          INTEGER NOT NULL DEFAULT 0,
@@ -83,6 +103,9 @@ def _migrate() -> None:
             ("tricount_key", "TEXT NOT NULL DEFAULT ''"),
             ("tricount_tx", "TEXT"),
             ("ocr_lang", "TEXT NOT NULL DEFAULT ''"),
+            # No REFERENCES here: SQLite can't add a foreign key to an existing
+            # table, and the column means the same thing either way.
+            ("trip_id", "TEXT"),
         ],
         "items": [("name_src", "TEXT")],
         "people": [("tricount_member", "TEXT")],

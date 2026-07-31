@@ -210,6 +210,20 @@ button.wide { width: 100%; }
 .tripcard b { font: 500 18px var(--display); }
 .tripcard .small { color: var(--muted); font-size: 13px; }
 
+.tripcard .who { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* member editor */
+.mrow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.mrow input { flex: 1; }
+
+/* "which one are you" */
+.picks { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+.pick {
+  min-height: var(--tap); padding: 12px 18px; border: 0; border-radius: var(--r);
+  font: 500 16px var(--body); cursor: pointer; width: auto;
+}
+.pick.ghost { background: var(--panel); color: var(--paper); border: 1px solid var(--line); }
+
 .tripline {
   margin: -6px 0 16px; font: 500 12px var(--mono); color: var(--muted);
   letter-spacing: .04em;

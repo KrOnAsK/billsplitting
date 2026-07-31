@@ -3,13 +3,16 @@
 {% block content %}
 
 <div id="join">
-  <h2>Join this bill</h2>
+  <h2>Which one are you?</h2>
   <p class="lede" id="joinLede">Loading…</p>
-  <label class="field">
-    <span>Your name</span>
-    <input type="text" id="myName" placeholder="Jonas" autocomplete="given-name" enterkeyhint="go">
-  </label>
-  <button class="primary" id="joinBtn">Start claiming</button>
+  <div class="picks" id="picks"></div>
+  <div id="newPerson" class="hidden">
+    <label class="field">
+      <span>Your name</span>
+      <input type="text" id="myName" placeholder="Jonas" autocomplete="given-name" enterkeyhint="go">
+    </label>
+    <button class="primary" id="joinBtn">Start claiming</button>
+  </div>
   <p class="spin hidden" id="joinErr"></p>
 </div>
 
@@ -54,7 +57,42 @@ async function refresh() {
   if (busy) return;
   state = await api(`/api/bills/${BILL}`);
   if (me && !state.people.some(p => p.id === me)) { me = null; localStorage.removeItem(KEY); }
+  // Second bill of the same trip: you already said who you are once.
+  if (!me) {
+    const remembered = myTripName(state.bill.trip_id);
+    const match = remembered &&
+      state.people.find(p => p.name.toLowerCase() === remembered.toLowerCase());
+    if (match) { me = match.id; localStorage.setItem(KEY, me); }
+  }
   render();
+}
+
+function pickPerson(person) {
+  me = person.id;
+  localStorage.setItem(KEY, me);
+  setMyTripName(state.bill.trip_id, person.name);
+  tick();
+  render();
+}
+
+function drawPicks() {
+  const picks = document.getElementById('picks');
+  picks.innerHTML = '';
+  for (const p of state.people) {
+    picks.append(el('button', {
+      class: 'pick', style: chipStyle(p.color) + ';color:#14161b',
+      onclick: () => pickPerson(p), text: p.name,
+    }));
+  }
+  const guest = el('button', { class: 'pick ghost', text: state.people.length ? "I'm someone else" : 'Add yourself' });
+  guest.onclick = () => {
+    document.getElementById('newPerson').classList.remove('hidden');
+    document.getElementById('myName').focus();
+  };
+  picks.append(guest);
+  // Nobody preloaded: skip straight to the name box rather than showing one
+  // lonely "add yourself" button.
+  document.getElementById('newPerson').classList.toggle('hidden', state.people.length > 0);
 }
 
 function myShares(itemId) {
@@ -81,7 +119,7 @@ function render() {
   document.getElementById('tab').classList.toggle('hidden', !me);
   document.getElementById('joinLede').textContent =
     `${b.title || 'A bill'}${b.paid_by ? ', paid by ' + b.paid_by : ''} · ${state.items.length} items · ${money(state.totals.grand_total, cur)} in total`;
-  if (!me) return;
+  if (!me) { drawPicks(); return; }
 
   const nameOf = Object.fromEntries(state.people.map(p => [p.id, p]));
   const rows = document.getElementById('rows');
@@ -192,13 +230,18 @@ async function join() {
     const person = await api(`/api/bills/${BILL}/people`, { method: 'POST', body: { name } });
     me = person.id;
     localStorage.setItem(KEY, me);
+    setMyTripName(state.bill.trip_id, person.name);
     await refresh();
   } catch (e) { err.textContent = e.message; err.classList.remove('hidden'); }
 }
 
 document.getElementById('switch').onclick = () => {
-  localStorage.removeItem(KEY); me = null;
+  localStorage.removeItem(KEY);
+  // Also forget it for the trip, or the next refresh picks you straight back.
+  if (state.bill.trip_id) localStorage.removeItem('zeche.me.' + state.bill.trip_id);
+  me = null;
   document.getElementById('myName').value = '';
+  document.getElementById('newPerson').classList.add('hidden');
   render();
 };
 

@@ -7,12 +7,14 @@
   <div class="tripcard">
     <b id="tripName">—</b>
     <span class="small" id="tripSummary"></span>
+    <div class="who" id="tripPeople"></div>
   </div>
   <div style="margin-top:18px"><a class="btn primary" href="/new">Photograph a receipt</a></div>
   <div class="btnrow">
-    <button id="editTrip">Change the settings</button>
-    <button id="stopTrip">End the trip</button>
+    <button id="editTrip">Change the trip</button>
+    <button id="stopTrip">Leave the trip</button>
   </div>
+  <div id="tripBills"></div>
 </div>
 
 <div id="intro">
@@ -25,7 +27,8 @@
 
   <h2 id="tripHead">Start a trip</h2>
   <p class="lede">A trip remembers the currency, the language on the receipts and who
-    usually pays, so every bill after the first one starts already filled in.</p>
+    is along, so every bill after the first one starts already filled in — and
+    everyone picks their name off a list instead of typing it every time.</p>
 
   <label class="field">
     <span>Trip name</span>
@@ -49,7 +52,13 @@
     <select id="ocrLang"></select>
   </label>
 
-  <label class="field" id="triWrap">
+  <span class="flabel">Who is on this trip</span>
+  <div id="members"></div>
+  <div class="btnrow" style="margin-top:0">
+    <button id="addMember">+ Add a person</button>
+  </div>
+
+  <label class="field" id="triWrap" style="margin-top:14px">
     <span>Tricount link (optional)</span>
     <input type="text" id="tricount" placeholder="https://tricount.com/tABC123xyz"
            autocomplete="off" inputmode="url">
@@ -63,6 +72,7 @@
   </label>
 
   <div style="margin-top:18px"><button class="primary" id="start">Start the trip</button></div>
+  <p class="spin hidden" id="err"></p>
   <p class="lede" style="margin-top:14px">
     Not on a trip? <a href="/new">Just do one bill</a> — nothing gets saved.
   </p>
@@ -72,75 +82,155 @@
 {% block script %}
 <script>
 let CFG = { ocr_langs: [], ocr_lang_label: '', translate: false, translate_target: 'en' };
+let TRIP = null;             // {trip, members, token} once loaded
+let editing = false;
 
-function show(trip) {
-  document.getElementById('onTrip').classList.toggle('hidden', !trip);
-  document.getElementById('intro').classList.toggle('hidden', !!trip);
-  if (!trip) return;
-  document.getElementById('tripName').textContent = trip.name || 'Current trip';
-  const lang = (CFG.ocr_langs.find(l => l.code === trip.ocrLang) || {}).label
-    || CFG.ocr_lang_label || 'default';
-  const bits = [trip.currency, lang];
-  if (trip.paidBy) bits.push(trip.paidBy + ' pays');
-  if (trip.tricount) bits.push('tricount linked');
+const membersEl = document.getElementById('members');
+
+function memberRow(name) {
+  const input = el('input', { type: 'text', value: name || '', placeholder: 'Name',
+                              autocomplete: 'off', 'aria-label': 'Person on this trip' });
+  const row = el('div', { class: 'mrow' }, input,
+    el('button', { class: 'x', title: 'Remove', 'aria-label': 'Remove ' + (name || 'person'),
+                   onclick: () => row.remove() }, '×'));
+  return row;
+}
+
+function memberNames() {
+  return [...membersEl.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+}
+
+function addMember(name) {
+  membersEl.append(memberRow(name));
+  if (!name) membersEl.lastElementChild.querySelector('input').focus();
+}
+
+function showTrip() {
+  const on = !!TRIP && !editing;
+  document.getElementById('onTrip').classList.toggle('hidden', !on);
+  document.getElementById('intro').classList.toggle('hidden', on);
+  if (!on) return;
+  const t = TRIP.trip;
+  document.getElementById('tripName').textContent = t.name || 'Current trip';
+  const lang = (CFG.ocr_langs.find(l => l.code === t.ocr_lang) || {}).label
+    || CFG.ocr_lang_label || 'server default';
+  const bits = [t.currency, lang];
+  if (t.paid_by) bits.push(t.paid_by + ' usually pays');
+  if (t.tricount_key) bits.push('tricount linked');
   document.getElementById('tripSummary').textContent = bits.join(' · ');
-}
 
-function fillForm(trip) {
-  document.getElementById('name').value = trip.name || '';
-  document.getElementById('currency').value = trip.currency || '€';
-  document.getElementById('paidBy').value = trip.paidBy || '';
-  document.getElementById('tricount').value = trip.tricount || '';
-  document.getElementById('translate').checked = trip.translate !== false;
-}
-
-api('/api/config').then(cfg => {
-  CFG = { ...CFG, ...cfg };
-  const trip = getTrip();
-  fillLangSelect(document.getElementById('ocrLang'), CFG, trip && trip.ocrLang);
-  if (cfg.tricount_default_key && !(trip && trip.tricount)) {
-    document.getElementById('tricount').value = 'https://tricount.com/' + cfg.tricount_default_key;
+  const who = document.getElementById('tripPeople');
+  who.innerHTML = '';
+  for (const m of TRIP.members) {
+    who.append(el('span', { class: 'chip', style: chipStyle(m.color), text: m.name }));
   }
-  if (!cfg.tricount) document.getElementById('triWrap').classList.add('hidden');
+  if (!TRIP.members.length) {
+    who.append(el('span', { class: 'small', text: 'No names yet — add some so people can pick themselves.' }));
+  }
+  listBills();
+}
 
-  const target = cfg.translate_target || 'en';
-  const name = new Intl.DisplayNames([target], { type: 'language' }).of(target) || target;
-  document.getElementById('trTitle').textContent = `Translate the items to ${name}`;
-  document.getElementById('trNote').textContent = cfg.translate
+async function listBills() {
+  const box = document.getElementById('tripBills');
+  box.innerHTML = '';
+  let bills = [];
+  try { bills = (await api(`/api/trips/${TRIP.trip.id}/bills`)).bills || []; } catch { return; }
+  if (!bills.length) return;
+  box.append(el('h2', { text: 'Bills on this trip' }));
+  const list = el('div', { class: 'rows' });
+  for (const b of bills) {
+    list.append(el('a', { class: 'row', href: `/b/${b.id}` },
+      el('span', { class: 'name', text: b.title || 'Untitled bill' }),
+      el('span', { class: 'price', text: b.stated_total != null ? money(b.stated_total, b.currency) : '' })));
+  }
+  box.append(list);
+}
+
+function fillForm() {
+  const t = (TRIP && TRIP.trip) || {};
+  document.getElementById('name').value = t.name || '';
+  document.getElementById('currency').value = t.currency || '€';
+  document.getElementById('paidBy').value = t.paid_by || '';
+  document.getElementById('tricount').value =
+    t.tricount_key ? 'https://tricount.com/' + t.tricount_key : '';
+  document.getElementById('translate').checked = TRIP ? !!t.translate_to : true;
+  document.getElementById('ocrLang').value = t.ocr_lang || '';
+  membersEl.innerHTML = '';
+  const names = TRIP ? TRIP.members.map(m => m.name) : [];
+  (names.length ? names : ['', '']).forEach(addMember);
+}
+
+(async () => {
+  try { CFG = { ...CFG, ...(await api('/api/config')) }; } catch {}
+  TRIP = await loadTrip();
+
+  fillLangSelect(document.getElementById('ocrLang'), CFG, TRIP && TRIP.trip.ocr_lang);
+  if (!CFG.tricount) document.getElementById('triWrap').classList.add('hidden');
+
+  const target = CFG.translate_target || 'en';
+  const langName = new Intl.DisplayNames([target], { type: 'language' }).of(target) || target;
+  document.getElementById('trTitle').textContent = `Translate the items to ${langName}`;
+  document.getElementById('trNote').textContent = CFG.translate
     ? 'The words printed on the receipt stay visible underneath.'
     : 'No translation service is configured on this server.';
-  if (!cfg.translate) {
+  if (!CFG.translate) {
     document.getElementById('translate').checked = false;
     document.getElementById('translate').disabled = true;
     document.getElementById('trWrap').classList.add('off');
   }
-  show(trip);
-}).catch(() => show(getTrip()));
 
-document.getElementById('start').onclick = () => {
-  saveTrip({
+  fillForm();
+  if (!TRIP && CFG.tricount_default_key) {
+    document.getElementById('tricount').value = 'https://tricount.com/' + CFG.tricount_default_key;
+  }
+  showTrip();
+})();
+
+document.getElementById('addMember').onclick = () => addMember('');
+
+document.getElementById('start').onclick = async (e) => {
+  const err = document.getElementById('err');
+  const body = {
     name: document.getElementById('name').value.trim(),
     currency: document.getElementById('currency').value.trim() || '€',
-    paidBy: document.getElementById('paidBy').value.trim(),
-    ocrLang: document.getElementById('ocrLang').value,
-    tricount: document.getElementById('tricount').value.trim(),
-    translate: document.getElementById('translate').checked,
-  });
-  location.href = '/new';
+    paid_by: document.getElementById('paidBy').value.trim(),
+    ocr_lang: document.getElementById('ocrLang').value,
+    // Stored as the key, not the whole URL — same as bills do it.
+    tricount_key: (document.getElementById('tricount').value.trim().split('/').pop() || ''),
+    translate_to: document.getElementById('translate').checked ? (CFG.translate_target || 'en') : '',
+    members: memberNames(),
+  };
+  e.target.disabled = true;
+  try {
+    if (TRIP && TRIP.token) {
+      TRIP = { ...(await api(`/api/trips/${TRIP.trip.id}?t=${TRIP.token}`,
+                             { method: 'PUT', body })), token: TRIP.token };
+    } else {
+      const made = await api('/api/trips', { method: 'POST', body });
+      saveTripRef({ id: made.id, token: made.token });
+      TRIP = { trip: made.trip, members: made.members, token: made.token };
+    }
+    editing = false;
+    err.classList.add('hidden');
+    showTrip();
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.classList.remove('hidden');
+  }
+  e.target.disabled = false;
 };
 
 document.getElementById('editTrip').onclick = () => {
-  const trip = getTrip() || {};
-  fillForm(trip);
-  document.getElementById('ocrLang').value = trip.ocrLang || '';
+  editing = true;
+  fillForm();
   document.getElementById('tripHead').textContent = 'Change the trip';
   document.getElementById('start').textContent = 'Save the trip';
-  show(null);
+  showTrip();
 };
 
 document.getElementById('stopTrip').onclick = () => {
-  // Bills already created keep working — their links are independent of this.
-  if (confirm('End the trip? New bills go back to asking every time.')) {
+  // Only forgets it on this device — the trip and its bills stay on the server.
+  if (confirm('Leave the trip on this device? The bills and the link keep working.')) {
     endTrip();
     location.reload();
   }

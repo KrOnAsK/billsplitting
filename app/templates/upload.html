@@ -85,19 +85,18 @@ const go = document.getElementById('go');
 let TARGET = 'en';
 
 // Everything the trip already answered, so a second bill in the same country
-// is just the photo. Anything changed here is for this bill only — the trip
-// itself is edited from the home page.
-const TRIP = getTrip();
-if (TRIP) {
-  document.getElementById('currency').value = TRIP.currency || '€';
-  document.getElementById('paidBy').value = TRIP.paidBy || '';
-  document.getElementById('tripWhich').textContent = TRIP.name || 'On a trip';
-  document.getElementById('tripLine').classList.remove('hidden');
-}
+// is just the photo. Anything changed here applies to this bill only — the
+// trip itself is edited from the home page.
+let TRIP = null;
 
-api('/api/config').then(cfg => {
-  fillLangSelect(document.getElementById('ocrLang'), cfg, TRIP && TRIP.ocrLang);
+// One flow, because the trip's language can only be selected once the config
+// has populated the options.
+(async () => {
+  let cfg = {};
+  try { cfg = await api('/api/config'); } catch {}
   TARGET = cfg.translate_target || 'en';
+  fillLangSelect(document.getElementById('ocrLang'), cfg, '');
+
   const lang = new Intl.DisplayNames([TARGET], { type: 'language' }).of(TARGET) || TARGET;
   document.getElementById('trTitle').textContent = `Translate the items to ${lang}`;
   if (cfg.translate) {
@@ -110,10 +109,20 @@ api('/api/config').then(cfg => {
     document.getElementById('translate').disabled = true;
     document.getElementById('trWrap').classList.add('off');
   }
-  if (cfg.translate && TRIP && TRIP.translate === false) {
-    document.getElementById('translate').checked = false;
-  }
-}).catch(() => {});
+
+  TRIP = await loadTrip();
+  if (!TRIP) return;
+  const t = TRIP.trip;
+  document.getElementById('currency').value = t.currency || '€';
+  document.getElementById('paidBy').value = t.paid_by || '';
+  const n = TRIP.members.length;
+  document.getElementById('tripWhich').textContent =
+    (t.name || 'On a trip') + (n ? ` · ${n} people` : '');
+  document.getElementById('tripLine').classList.remove('hidden');
+  const sel = document.getElementById('ocrLang');
+  if (t.ocr_lang && [...sel.options].some(o => o.value === t.ocr_lang)) sel.value = t.ocr_lang;
+  if (cfg.translate && !t.translate_to) document.getElementById('translate').checked = false;
+})();
 
 photo.addEventListener('change', () => {
   const f = photo.files[0];
@@ -135,6 +144,7 @@ go.addEventListener('click', async () => {
   fd.append('unclaimed_mode', document.getElementById('unclaimedEqual').checked ? 'equal' : 'ignore');
   fd.append('translate_to', document.getElementById('translate').checked ? TARGET : '');
   fd.append('ocr_lang', document.getElementById('ocrLang').value);
+  if (TRIP) fd.append('trip_id', TRIP.trip.id);
 
   go.disabled = true;
   say(photo.files[0] ? 'Reading the receipt. Takes a few seconds — longer if it is translating.' : 'Creating the bill…');

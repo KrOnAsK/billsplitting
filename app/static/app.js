@@ -40,17 +40,39 @@ function el(tag, attrs = {}, ...kids) {
 
 function chipStyle(color) { return `background:${color}`; }
 
-// The trip: the answers that stay the same for a fortnight — currency, receipt
-// language, who usually pays. Kept on this device rather than in the database,
-// because only whoever photographs the receipts ever needs them. Everyone else
-// gets a link.
+// The trip lives in the database; this device only remembers which one it is
+// on, and the token that lets it edit. Anyone you send the trip link to gets
+// the same people and settings without being able to change them.
 const TRIP_KEY = 'zeche.trip';
 
-function getTrip() {
+function getTripRef() {
   try { return JSON.parse(localStorage.getItem(TRIP_KEY)) || null; } catch { return null; }
 }
-function saveTrip(trip) { localStorage.setItem(TRIP_KEY, JSON.stringify(trip)); }
+function saveTripRef(ref) { localStorage.setItem(TRIP_KEY, JSON.stringify(ref)); }
 function endTrip() { localStorage.removeItem(TRIP_KEY); }
+
+// Returns {trip, members, token} or null. A trip that no longer exists on the
+// server is forgotten rather than left to fail on every page.
+async function loadTrip() {
+  const ref = getTripRef();
+  if (!ref || !ref.id) return null;
+  try {
+    const data = await api(`/api/trips/${ref.id}`);
+    return { ...data, token: ref.token || '' };
+  } catch {
+    endTrip();
+    return null;
+  }
+}
+
+// Which of the people on a trip you are. Remembered by name, because each bill
+// gets its own copy of the person rows.
+function myTripName(tripId) {
+  return tripId ? localStorage.getItem('zeche.me.' + tripId) || '' : '';
+}
+function setMyTripName(tripId, name) {
+  if (tripId) localStorage.setItem('zeche.me.' + tripId, name);
+}
 
 // Only languages this server actually has packs for, so the picker can't ask
 // tesseract for something that isn't installed.

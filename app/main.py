@@ -68,6 +68,23 @@ def require_admin(bill: dict, token: str | None):
         raise HTTPException(403, "This link can view the bill but not edit it")
 
 
+def get_trip(trip_id: str) -> dict:
+    trip = db.one("SELECT * FROM trips WHERE id = ?", (trip_id,))
+    if not trip:
+        raise HTTPException(404, "No trip with that link")
+    return trip
+
+
+def trip_state(trip_id: str) -> dict:
+    trip = get_trip(trip_id)
+    return {
+        "trip": {k: v for k, v in trip.items() if k != "admin_token"},
+        "members": db.rows(
+            "SELECT * FROM trip_members WHERE trip_id=? ORDER BY created_at", (trip_id,)
+        ),
+    }
+
+
 def bill_state(bill_id: str) -> dict:
     bill = get_bill(bill_id)
     items = db.rows("SELECT * FROM items WHERE bill_id=? ORDER BY position", (bill_id,))
@@ -132,7 +149,107 @@ def healthz():
 
 
 # --------------------------------------------------------------------------- #
-# API
+# API — trips
+# --------------------------------------------------------------------------- #
+
+class TripIn(BaseModel):
+    name: str = ""
+    currency: str = "€"
+    ocr_lang: str = ""
+    translate_to: str = ""
+    tricount_key: str = ""
+    paid_by: str = ""
+    members: list[str] = []
+
+
+def _write_members(cur, trip_id: str, names: list[str]) -> None:
+    """Reconcile the member list, matching on name so colours and any tricount
+    mapping survive a rename of the trip or a reordering of the list."""
+    existing = db_rows_nolock(
+        cur, "SELECT * FROM trip_members WHERE trip_id=? ORDER BY created_at", (trip_id,)
+    )
+    by_name = {m["name"].casefold(): m for m in existing}
+    keep, used = set(), len(existing)
+    for raw in names:
+        name = raw.strip()[:40]
+        if not name:
+            continue
+        found = by_name.get(name.casefold())
+        if found:
+            keep.add(found["id"])
+            continue
+        member_id = sid()
+        cur.execute(
+            "INSERT INTO trip_members (id, trip_id, name, color, created_at)"
+            " VALUES (?,?,?,?,?)",
+            (member_id, trip_id, name, PALETTE[used % len(PALETTE)], now()),
+        )
+        keep.add(member_id)
+        used += 1
+    for m in existing:
+        if m["id"] not in keep:
+            # Bills already created keep their own copy of this person, so
+            # removing someone here never rewrites history.
+            cur.execute("DELETE FROM trip_members WHERE id=?", (m["id"],))
+
+
+@app.post("/api/trips")
+def create_trip(payload: TripIn):
+    trip_id, token = sid(6), sid(16)
+    if len(payload.members) > 30:
+        raise HTTPException(422, "That is more than 30 people on one trip")
+    with db.cursor() as cur:
+        cur.execute(
+            """INSERT INTO trips (id, admin_token, name, currency, ocr_lang,
+                                  translate_to, tricount_key, paid_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (trip_id, token, payload.name.strip()[:60], payload.currency.strip() or "€",
+             ocr.resolve_lang(payload.ocr_lang, "") if payload.ocr_lang else "",
+             payload.translate_to.strip().lower(), payload.tricount_key.strip(),
+             payload.paid_by.strip(), now()),
+        )
+        _write_members(cur, trip_id, payload.members)
+    return {"id": trip_id, "token": token, **trip_state(trip_id)}
+
+
+@app.get("/api/trips/{trip_id}")
+def read_trip(trip_id: str):
+    return trip_state(trip_id)
+
+
+@app.put("/api/trips/{trip_id}")
+def update_trip(trip_id: str, payload: TripIn, t: str = ""):
+    trip = get_trip(trip_id)
+    if not t or not secrets.compare_digest(t, trip["admin_token"]):
+        raise HTTPException(403, "This link can see the trip but not change it")
+    if len(payload.members) > 30:
+        raise HTTPException(422, "That is more than 30 people on one trip")
+    with db.cursor() as cur:
+        cur.execute(
+            """UPDATE trips SET name=?, currency=?, ocr_lang=?, translate_to=?,
+                                tricount_key=?, paid_by=? WHERE id=?""",
+            (payload.name.strip()[:60], payload.currency.strip() or "€",
+             ocr.resolve_lang(payload.ocr_lang, "") if payload.ocr_lang else "",
+             payload.translate_to.strip().lower(), payload.tricount_key.strip(),
+             payload.paid_by.strip(), trip_id),
+        )
+        _write_members(cur, trip_id, payload.members)
+    return trip_state(trip_id)
+
+
+@app.get("/api/trips/{trip_id}/bills")
+def trip_bills(trip_id: str):
+    get_trip(trip_id)
+    rows = db.rows(
+        "SELECT id, title, currency, stated_total, created_at FROM bills"
+        " WHERE trip_id=? ORDER BY created_at DESC",
+        (trip_id,),
+    )
+    return {"bills": rows}
+
+
+# --------------------------------------------------------------------------- #
+# API — bills
 # --------------------------------------------------------------------------- #
 
 @app.post("/api/bills")
@@ -147,11 +264,14 @@ async def create_bill(
     unclaimed_mode: str = Form("equal"),
     translate_to: str = Form(""),
     ocr_lang: str = Form(""),
+    trip_id: str = Form(""),
 ):
     bill_id, token = sid(6), sid(16)
     image_name, parsed_items, stated_total, raw_text, place = None, [], None, "", ""
     # Whichever country you're in this week, falling back to the server default.
     lang = ocr.resolve_lang(ocr_lang, OCR_LANG)
+    # An unknown trip id is a stale phone, not a reason to lose the receipt.
+    trip = db.one("SELECT * FROM trips WHERE id = ?", (trip_id,)) if trip_id else None
 
     if image is not None and image.filename:
         data = await image.read()
@@ -184,12 +304,26 @@ async def create_bill(
         cur.execute(
             """INSERT INTO bills (id, admin_token, title, paid_by, currency, tip_amount,
                                   tip_mode, unclaimed_mode, stated_total, translate_to,
-                                  ocr_lang, image_name, raw_text, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                  ocr_lang, trip_id, tricount_key, image_name, raw_text,
+                                  created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (bill_id, token, title.strip() or place, paid_by.strip(), currency.strip() or "€",
              tip_amount, tip_mode, unclaimed_mode, stated_total, target,
-             lang, image_name, raw_text, now()),
+             lang, trip["id"] if trip else None, trip["tricount_key"] if trip else "",
+             image_name, raw_text, now()),
         )
+        # Everyone on the trip is already at the table — put them on the bill so
+        # nobody has to type their own name into every receipt of the holiday.
+        if trip:
+            for m in db_rows_nolock(
+                cur, "SELECT * FROM trip_members WHERE trip_id=? ORDER BY created_at",
+                (trip["id"],),
+            ):
+                cur.execute(
+                    "INSERT INTO people (id, bill_id, name, color, tricount_member,"
+                    " created_at) VALUES (?,?,?,?,?,?)",
+                    (sid(), bill_id, m["name"], m["color"], m["tricount_member"], now()),
+                )
         for pos, (it, shown) in enumerate(zip(parsed_items, translated)):
             cur.execute(
                 "INSERT INTO items (id, bill_id, position, name, name_src, qty, total)"
