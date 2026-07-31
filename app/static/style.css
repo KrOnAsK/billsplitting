@@ -168,7 +168,8 @@ button.wide { width: 100%; }
 .ecard .bot input { min-height: 44px; padding: 10px; }
 .ecard .times { color: var(--muted); font: 400 13px var(--mono); }
 .ecard .src { color: var(--muted); font: 400 12px var(--mono); margin-top: 8px; overflow-wrap: anywhere; }
-.ecard .x {
+/* the remove-this-row button, wherever it appears */
+.x {
   background: none; border: 0; color: var(--muted); font-size: 24px; line-height: 1;
   width: 44px; min-height: 44px; padding: 0; flex: 0 0 auto;
 }
@@ -213,8 +214,8 @@ button.wide { width: 100%; }
 .tripcard .who { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 /* member editor */
-.mrow { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.mrow input { flex: 1; }
+.mrow { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.mrow input { flex: 1; min-width: 0; }
 
 /* "which one are you" */
 .picks { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }

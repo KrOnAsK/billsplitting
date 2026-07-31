@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import os
 import secrets
@@ -33,6 +34,25 @@ PALETTE = [
 app = FastAPI(title="Zeche", docs_url=None, redoc_url=None)
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 templates = Jinja2Templates(directory=BASE / "templates")
+
+
+def _assets_version() -> str:
+    """Fingerprint of the CSS and JS, stamped onto their URLs in base.html.
+
+    A deploy changes the fingerprint, which changes the URL, so no cache in the
+    chain can serve the previous build: not the browser's, not the service
+    worker's, and not Cloudflare's edge — which is what actually happened, and
+    is invisible from the server because the HTML it serves alongside is fresh.
+    Nothing to bump by hand.
+    """
+    digest = hashlib.sha256()
+    static = BASE / "static"
+    for path in sorted(static.glob("*.js")) + sorted(static.glob("*.css")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:10]
+
+
+templates.env.globals["assets_v"] = _assets_version()
 
 
 @app.on_event("startup")

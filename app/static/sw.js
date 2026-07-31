@@ -7,16 +7,11 @@
 // it never got bumped. Network-first makes the cache self-updating: any
 // successful response overwrites what's stored under the same URL.
 const CACHE = 'zeche';
-const SHELL = [
-  '/static/style.css',
-  '/static/app.js',
-  '/static/icon-192.png',
-  '/static/icon-512.png',
-];
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
-});
+// Nothing is precached: the css and js are requested with a ?v= fingerprint,
+// so a hardcoded list of bare paths would only ever cache files no page asks
+// for. The first visit fills the cache through the fetch handler instead.
+self.addEventListener('install', (e) => e.waitUntil(self.skipWaiting()));
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(

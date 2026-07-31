@@ -11,11 +11,10 @@
 <meta name="apple-mobile-web-app-title" content="Zeche">
 <title>{% block title %}Zeche{% endblock %}</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<!-- The ?v=2 is a one-shot flush for browsers still running the old cache-first
-     service worker, which would otherwise pair this fresh HTML with a stale
-     app.js and blow up on the first load. The new worker is network-first, so
-     this never needs bumping again — delete it once nobody is on the old one. -->
-<link rel="stylesheet" href="/static/style.css?v=2">
+<!-- ?v= is the hash of the css and js themselves — see _assets_version(). It
+     changes on its own whenever they do, which is the only thing that reliably
+     gets a new build past Cloudflare's edge cache. Never edit it by hand. -->
+<link rel="stylesheet" href="/static/style.css?v={{ assets_v }}">
 <link rel="icon" href="/static/icon-192.png">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 </head>
@@ -28,7 +27,7 @@
   {% block content %}{% endblock %}
 </div>
 {% block tab %}{% endblock %}
-<script src="/static/app.js?v=2"></script>
+<script src="/static/app.js?v={{ assets_v }}"></script>
 <script>
   if ('serviceWorker' in navigator) {
     addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
