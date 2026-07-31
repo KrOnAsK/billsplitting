@@ -11,7 +11,11 @@ function money(n, currency) {
 
 async function api(url, options = {}) {
   const opts = { ...options };
-  if (opts.body && typeof opts.body !== 'string') {
+  // FormData goes out untouched: JSON.stringify(formData) is "{}", which is
+  // how every photo upload silently arrived at the server with no photo on it.
+  // The browser also has to set Content-Type itself, so it can put the
+  // multipart boundary in.
+  if (opts.body && typeof opts.body !== 'string' && !(opts.body instanceof FormData)) {
     opts.headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
     opts.body = JSON.stringify(opts.body);
   }
