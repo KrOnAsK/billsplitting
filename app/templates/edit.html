@@ -155,6 +155,8 @@ async function load() {
   if (b.raw_text) {
     const panel = document.getElementById('scanned');
     document.getElementById('rawText').textContent = b.raw_text;
+    if (b.ocr_lang) panel.querySelector('summary').textContent =
+      `What the scan actually read — ${b.ocr_lang}`;
     panel.classList.remove('hidden');
     panel.open = !state.items.length;
   }

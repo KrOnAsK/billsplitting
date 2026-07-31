@@ -1,5 +1,5 @@
 """Parser check — run with `python test_ocr.py`. No pytest, no tesseract needed."""
-from app.ocr import parse_lines
+from app.ocr import lang_label, parse_lines, resolve_lang
 
 ROMANIAN = """Restaurant Valahia
 Nota de plata
@@ -53,4 +53,15 @@ check(
     27.30,
     "Gasthaus Zum Ochsen",
 )
+
+# Nothing unvetted reaches the tesseract command line. With no tesseract
+# installed the whitelist is empty, so everything falls back — which is the
+# safe direction, and what makes this assertable without tesseract.
+assert resolve_lang("", "deu+eng") == "deu+eng"
+assert resolve_lang("klingon", "deu+eng") == "deu+eng"
+assert resolve_lang("; rm -rf /", "deu+eng") == "deu+eng"
+assert resolve_lang("ron", "deu+eng") in ("ron", "deu+eng")
+assert lang_label("deu+eng+ron") == "German + English + Romanian"
+assert lang_label("xyz") == "xyz"
+
 print("ocr parser OK")

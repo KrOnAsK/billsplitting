@@ -6,6 +6,7 @@ the price, "2 Stk" quantity prefixes) but falls back fine on English ones.
 """
 from __future__ import annotations
 
+import functools
 import io
 import re
 from dataclasses import dataclass, asdict
@@ -77,6 +78,45 @@ PLACE_HINT = re.compile(
     )\b""",
     re.IGNORECASE | re.VERBOSE,
 )
+
+
+# Tesseract uses ISO 639-2/T codes. Only the ones worth naming — anything
+# installed that isn't here shows up in the picker as its raw code.
+LANG_NAMES = {
+    "deu": "German", "eng": "English", "ron": "Romanian", "fra": "French",
+    "ita": "Italian", "spa": "Spanish", "por": "Portuguese", "nld": "Dutch",
+    "pol": "Polish", "ces": "Czech", "slk": "Slovak", "hun": "Hungarian",
+    "hrv": "Croatian", "slv": "Slovenian", "srp": "Serbian", "bul": "Bulgarian",
+    "ell": "Greek", "tur": "Turkish", "swe": "Swedish", "nor": "Norwegian",
+    "dan": "Danish", "fin": "Finnish", "isl": "Icelandic", "ukr": "Ukrainian",
+    "rus": "Russian", "sqi": "Albanian", "mkd": "Macedonian", "cat": "Catalan",
+    "heb": "Hebrew", "ara": "Arabic", "jpn": "Japanese", "kor": "Korean",
+    "tha": "Thai", "vie": "Vietnamese", "ind": "Indonesian", "chi_sim": "Chinese",
+}
+
+
+@functools.cache
+def available_langs() -> list[str]:
+    """Language packs actually installed in this container."""
+    if pytesseract is None:
+        return []
+    try:
+        return sorted(set(pytesseract.get_languages(config="")) - {"osd"})
+    except Exception:  # tesseract missing or too old for --list-langs
+        return []
+
+
+def lang_label(code: str) -> str:
+    return " + ".join(LANG_NAMES.get(p, p) for p in code.split("+"))
+
+
+def resolve_lang(requested: str, fallback: str) -> str:
+    """Whitelist what reaches tesseract; anything unknown falls back."""
+    parts = [p for p in requested.replace(" ", "").split("+") if p]
+    have = set(available_langs())
+    if parts and have.issuperset(parts):
+        return "+".join(parts)
+    return fallback
 
 
 @dataclass

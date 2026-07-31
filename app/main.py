@@ -141,9 +141,12 @@ async def create_bill(
     tip_mode: str = Form("equal"),
     unclaimed_mode: str = Form("equal"),
     translate_to: str = Form(""),
+    ocr_lang: str = Form(""),
 ):
     bill_id, token = sid(6), sid(16)
     image_name, parsed_items, stated_total, raw_text, place = None, [], None, "", ""
+    # Whichever country you're in this week, falling back to the server default.
+    lang = ocr.resolve_lang(ocr_lang, OCR_LANG)
 
     if image is not None and image.filename:
         data = await image.read()
@@ -157,7 +160,7 @@ async def create_bill(
         try:
             # OCR and machine translation both block for seconds; keep them off
             # the event loop or the whole app stalls while one photo is read.
-            result = await run_in_threadpool(ocr.scan, data, OCR_LANG)
+            result = await run_in_threadpool(ocr.scan, data, lang)
             parsed_items = result.items
             stated_total = result.stated_total
             raw_text = result.raw_text
@@ -176,11 +179,11 @@ async def create_bill(
         cur.execute(
             """INSERT INTO bills (id, admin_token, title, paid_by, currency, tip_amount,
                                   tip_mode, unclaimed_mode, stated_total, translate_to,
-                                  image_name, raw_text, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                  ocr_lang, image_name, raw_text, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (bill_id, token, title.strip() or place, paid_by.strip(), currency.strip() or "€",
              tip_amount, tip_mode, unclaimed_mode, stated_total, target,
-             image_name, raw_text, now()),
+             lang, image_name, raw_text, now()),
         )
         for pos, (it, shown) in enumerate(zip(parsed_items, translated)):
             cur.execute(
@@ -384,6 +387,7 @@ async def share_target(request: Request, photo: UploadFile | None = File(None), 
         request=request, image=photo, title=title, paid_by="", currency="€",
         tip_amount=0.0, tip_mode="equal", unclaimed_mode="equal",
         translate_to=translate.TARGET if translate.enabled() else "",
+        ocr_lang="",
     )
     return RedirectResponse(created["edit_url"], status_code=303)
 
@@ -397,6 +401,9 @@ def config(request: Request):
         "translate": translate.enabled(),
         "translate_provider": translate.describe(),
         "translate_target": translate.TARGET,
+        "ocr_lang": OCR_LANG,
+        "ocr_lang_label": ocr.lang_label(OCR_LANG),
+        "ocr_langs": [{"code": c, "label": ocr.lang_label(c)} for c in ocr.available_langs()],
     }
 
 

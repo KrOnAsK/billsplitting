@@ -14,6 +14,11 @@
 </label>
 
 <label class="field">
+  <span>Receipt language</span>
+  <select id="ocrLang"></select>
+</label>
+
+<label class="field">
   <span>Where</span>
   <input type="text" id="title" placeholder="Cafe Sperl" autocomplete="off" enterkeyhint="next">
 </label>
@@ -75,7 +80,20 @@ const status = document.getElementById('status');
 const go = document.getElementById('go');
 let TARGET = 'en';
 
+// Sticks for the whole trip — you cross one border, not one border per bill.
+const LANG_KEY = 'zeche.ocrLang';
+
+function fillLangs(cfg) {
+  const sel = document.getElementById('ocrLang');
+  sel.append(el('option', { value: '', text: `Server default — ${cfg.ocr_lang_label}` }));
+  for (const l of cfg.ocr_langs || []) sel.append(el('option', { value: l.code, text: l.label }));
+  const saved = localStorage.getItem(LANG_KEY) || '';
+  if ([...sel.options].some(o => o.value === saved)) sel.value = saved;
+  sel.onchange = () => localStorage.setItem(LANG_KEY, sel.value);
+}
+
 api('/api/config').then(cfg => {
+  fillLangs(cfg);
   TARGET = cfg.translate_target || 'en';
   const lang = new Intl.DisplayNames([TARGET], { type: 'language' }).of(TARGET) || TARGET;
   document.getElementById('trTitle').textContent = `Translate the items to ${lang}`;
@@ -110,6 +128,7 @@ go.addEventListener('click', async () => {
   fd.append('tip_mode', document.getElementById('tipEqual').checked ? 'equal' : 'proportional');
   fd.append('unclaimed_mode', document.getElementById('unclaimedEqual').checked ? 'equal' : 'ignore');
   fd.append('translate_to', document.getElementById('translate').checked ? TARGET : '');
+  fd.append('ocr_lang', document.getElementById('ocrLang').value);
 
   go.disabled = true;
   say(photo.files[0] ? 'Reading the receipt. Takes a few seconds — longer if it is translating.' : 'Creating the bill…');
