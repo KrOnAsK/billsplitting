@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import segno
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -58,6 +58,7 @@ templates.env.globals["assets_v"] = _assets_version()
 @app.on_event("startup")
 def _startup():
     db.init()
+    ocr.setup_tessdata()
     # The Tricount client writes its device credentials to the working
     # directory; park the process in the data volume so they survive a rebuild.
     os.chdir(db.DATA_DIR)
@@ -182,6 +183,20 @@ class TripIn(BaseModel):
     members: list[str] = []
 
 
+def gc_languages() -> list[str]:
+    """Drop downloaded language packs no trip or bill still refers to.
+
+    Only ever removes what we downloaded — the packs baked into the image are
+    symlinks and remove_lang() refuses them — so the worst case is that a
+    language has to be fetched again.
+    """
+    used = set(OCR_LANG.split("+"))
+    for table in ("trips", "bills"):
+        for row in db.rows(f"SELECT ocr_lang FROM {table}"):
+            used.update(p for p in (row["ocr_lang"] or "").split("+") if p)
+    return [c for c in ocr.downloaded_langs() if c not in used and ocr.remove_lang(c)]
+
+
 def _write_members(cur, trip_id: str, names: list[str]) -> None:
     """Reconcile the member list, matching on name so colours and any tricount
     mapping survive a rename of the trip or a reordering of the list."""
@@ -213,22 +228,32 @@ def _write_members(cur, trip_id: str, names: list[str]) -> None:
             cur.execute("DELETE FROM trip_members WHERE id=?", (m["id"],))
 
 
+def _trip_lang(requested: str) -> str:
+    """A trip may name a language that isn't downloaded yet; keep the choice."""
+    parts = [p for p in (requested or "").replace(" ", "").split("+") if p]
+    return "+".join(p for p in parts if p in ocr.LANG_NAMES)
+
+
 @app.post("/api/trips")
-def create_trip(payload: TripIn):
+def create_trip(payload: TripIn, background: BackgroundTasks):
     trip_id, token = sid(6), sid(16)
     if len(payload.members) > 30:
         raise HTTPException(422, "That is more than 30 people on one trip")
+    lang = _trip_lang(payload.ocr_lang)
     with db.cursor() as cur:
         cur.execute(
             """INSERT INTO trips (id, admin_token, name, currency, ocr_lang,
                                   translate_to, tricount_key, paid_by, created_at)
                VALUES (?,?,?,?,?,?,?,?,?)""",
             (trip_id, token, payload.name.strip()[:60], payload.currency.strip() or "€",
-             ocr.resolve_lang(payload.ocr_lang, "") if payload.ocr_lang else "",
-             payload.translate_to.strip().lower(), payload.tricount_key.strip(),
+             lang, payload.translate_to.strip().lower(), payload.tricount_key.strip(),
              payload.paid_by.strip(), now()),
         )
         _write_members(cur, trip_id, payload.members)
+    # Fetch the language while you are still typing names in, so the first
+    # receipt of the trip doesn't wait on a download.
+    if lang:
+        background.add_task(ocr.ensure_langs, lang)
     return {"id": trip_id, "token": token, **trip_state(trip_id)}
 
 
@@ -237,24 +262,47 @@ def read_trip(trip_id: str):
     return trip_state(trip_id)
 
 
-@app.put("/api/trips/{trip_id}")
-def update_trip(trip_id: str, payload: TripIn, t: str = ""):
-    trip = get_trip(trip_id)
-    if not t or not secrets.compare_digest(t, trip["admin_token"]):
+def require_trip_admin(trip: dict, token: str) -> None:
+    if not token or not secrets.compare_digest(token, trip["admin_token"]):
         raise HTTPException(403, "This link can see the trip but not change it")
+
+
+@app.put("/api/trips/{trip_id}")
+def update_trip(trip_id: str, payload: TripIn, background: BackgroundTasks, t: str = ""):
+    trip = get_trip(trip_id)
+    require_trip_admin(trip, t)
     if len(payload.members) > 30:
         raise HTTPException(422, "That is more than 30 people on one trip")
+    lang = _trip_lang(payload.ocr_lang)
     with db.cursor() as cur:
         cur.execute(
             """UPDATE trips SET name=?, currency=?, ocr_lang=?, translate_to=?,
                                 tricount_key=?, paid_by=? WHERE id=?""",
             (payload.name.strip()[:60], payload.currency.strip() or "€",
-             ocr.resolve_lang(payload.ocr_lang, "") if payload.ocr_lang else "",
-             payload.translate_to.strip().lower(), payload.tricount_key.strip(),
+             lang, payload.translate_to.strip().lower(), payload.tricount_key.strip(),
              payload.paid_by.strip(), trip_id),
         )
         _write_members(cur, trip_id, payload.members)
+    if lang:
+        background.add_task(ocr.ensure_langs, lang)
+    # Switching a trip from Italian to Greek leaves Italian behind unless
+    # something sweeps up, and this is the moment we know it changed.
+    background.add_task(gc_languages)
     return trip_state(trip_id)
+
+
+@app.delete("/api/trips/{trip_id}")
+def delete_trip(trip_id: str, background: BackgroundTasks, t: str = ""):
+    trip = get_trip(trip_id)
+    require_trip_admin(trip, t)
+    with db.cursor() as cur:
+        # The bills outlive the trip — they have their own links, and someone
+        # may still owe money on one. They just stop belonging to a trip.
+        cur.execute("UPDATE bills SET trip_id=NULL WHERE trip_id=?", (trip_id,))
+        cur.execute("DELETE FROM trip_members WHERE trip_id=?", (trip_id,))
+        cur.execute("DELETE FROM trips WHERE id=?", (trip_id,))
+    background.add_task(gc_languages)
+    return {"deleted": trip_id}
 
 
 @app.get("/api/trips/{trip_id}/bills")
@@ -289,6 +337,10 @@ async def create_bill(
     bill_id, token = sid(6), sid(16)
     image_name, parsed_items, stated_total, raw_text, place = None, [], None, "", ""
     # Whichever country you're in this week, falling back to the server default.
+    # If the trip's prefetch hasn't landed yet, this waits for the download
+    # rather than quietly reading the receipt in the wrong language.
+    if ocr_lang:
+        await run_in_threadpool(ocr.ensure_langs, ocr_lang)
     lang = ocr.resolve_lang(ocr_lang, OCR_LANG)
     # An unknown trip id is a stale phone, not a reason to lose the receipt.
     trip = db.one("SELECT * FROM trips WHERE id = ?", (trip_id,)) if trip_id else None
@@ -565,7 +617,7 @@ def config(request: Request):
         "translate_target": translate.TARGET,
         "ocr_lang": OCR_LANG,
         "ocr_lang_label": ocr.lang_label(OCR_LANG),
-        "ocr_langs": [{"code": c, "label": ocr.lang_label(c)} for c in ocr.available_langs()],
+        "ocr_langs": ocr.offerable_langs(),
     }
 
 

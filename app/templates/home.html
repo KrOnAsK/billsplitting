@@ -12,7 +12,10 @@
   <div style="margin-top:18px"><a class="btn primary" href="/new">Photograph a receipt</a></div>
   <div class="btnrow">
     <button id="editTrip">Change the trip</button>
-    <button id="stopTrip">Leave the trip</button>
+    <button id="stopTrip">Leave on this device</button>
+  </div>
+  <div class="btnrow" style="margin-top:8px">
+    <button id="deleteTrip" class="ghost">Delete the trip</button>
   </div>
   <div id="tripBills"></div>
 </div>
@@ -233,6 +236,24 @@ document.getElementById('stopTrip').onclick = () => {
   if (confirm('Leave the trip on this device? The bills and the link keep working.')) {
     endTrip();
     location.reload();
+  }
+};
+
+document.getElementById('deleteTrip').onclick = async (e) => {
+  const people = TRIP.members.length;
+  if (!confirm(
+    `Delete "${TRIP.trip.name || 'this trip'}" for everyone?\n\n` +
+    `The ${people} name${people === 1 ? '' : 's'} and the settings go. ` +
+    `Bills already made keep working on their own links, and any language ` +
+    `downloaded just for this trip is removed from the server.`)) return;
+  e.target.disabled = true;
+  try {
+    await api(`/api/trips/${TRIP.trip.id}?t=${TRIP.token}`, { method: 'DELETE' });
+    endTrip();
+    location.reload();
+  } catch (ex) {
+    e.target.disabled = false;
+    alert(ex.message);
   }
 };
 </script>

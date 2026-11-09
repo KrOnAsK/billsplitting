@@ -76,9 +76,16 @@ function setMyTripName(tripId, name) {
 
 // Only languages this server actually has packs for, so the picker can't ask
 // tesseract for something that isn't installed.
+// Every language tesseract has data for is offered. The ones not on the server
+// yet are fetched the moment a trip picks them, so the only thing the label has
+// to say is that the first receipt might be a few seconds slower.
 function fillLangSelect(sel, cfg, chosen) {
   sel.append(el('option', { value: '', text: `Server default — ${cfg.ocr_lang_label}` }));
-  for (const l of cfg.ocr_langs || []) sel.append(el('option', { value: l.code, text: l.label }));
+  for (const l of cfg.ocr_langs || []) {
+    sel.append(el('option', {
+      value: l.code, text: l.installed ? l.label : `${l.label} — downloads on first use`,
+    }));
+  }
   if ([...sel.options].some(o => o.value === (chosen || ''))) sel.value = chosen || '';
 }
 
